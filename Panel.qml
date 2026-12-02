@@ -2,19 +2,17 @@ import QtQuick
 import QtQuick.Layouts
 import Quickshell
 import Quickshell.Io
-import Quickshell.Hyprland
+import qs.Ui as Ui
 import qs.Commons as Commons
 import "i18n.js" as I18n
 
-PanelWindow {
-    id: popupWin
+Ui.KeyboardPanel {
+    id: panelRoot
 
-    property var anchorItem: null
+    signal closeRequested()
+
     property var hostWidget: null
-    property bool opened: false
-    property double lastClosedAt: 0
     property bool scrollTopPending: false
-    property int rightMargin: 12
 
     property string localeName: Qt.locale().name
     property bool virtualActive: false
@@ -25,41 +23,29 @@ PanelWindow {
     property string statusMessage: ""
     property string scriptPath: Qt.resolvedUrl("scripts/audio-share.sh").toString().replace("file://", "")
 
-    // Fallback-Farben aus ~/.config/omarchy/current/theme/colors.toml
-    property string tomlBg: "#1a1b26"
-    property string tomlFg: "#c0caf5"
-    property string tomlAccent: "#7aa2f7"
-    property string tomlError: "#f7768e"
-
-    // Echte Omarchy-Theme-Farben (qs.Commons.Color + colors.toml Fallback)
-    readonly property color themeBg: (Commons.Color && Commons.Color.popups && Commons.Color.popups.background)
-        ? Commons.Color.popups.background
-        : ((Commons.Color && Commons.Color.background)
-            ? Commons.Color.background
-            : popupWin.tomlBg)
-
-    readonly property color themeFg: (Commons.Color && Commons.Color.popups && Commons.Color.popups.foreground)
-        ? Commons.Color.popups.foreground
-        : ((Commons.Color && Commons.Color.foreground)
-            ? Commons.Color.foreground
-            : popupWin.tomlFg)
-
-    readonly property color themeAccent: (Commons.Color && Commons.Color.accent)
-        ? Commons.Color.accent
-        : popupWin.tomlAccent
-
-    readonly property color themeBorder: (Commons.Color && Commons.Color.popups && Commons.Color.popups.border)
-        ? Commons.Color.popups.border
-        : Qt.rgba(themeFg.r, themeFg.g, themeFg.b, 0.16)
+    // Native Omarchy-Theme-Farben (qualifiziert ueber Commons.Color fuer Qt 6.12)
+    readonly property color themeBg: Commons.Color.popups.background
+    readonly property color themeFg: Commons.Color.popups.text
+    readonly property color themeAccent: Commons.Color.accent
+    readonly property color themeBorder: Commons.Color.popups.border
+    readonly property color themeError: Commons.Color.urgent
 
     readonly property color themeCardBg: Qt.rgba(themeFg.r, themeFg.g, themeFg.b, 0.05)
     readonly property color themeCardSelectedBg: Qt.rgba(themeAccent.r, themeAccent.g, themeAccent.b, 0.12)
     readonly property color themeMutedFg: Qt.rgba(themeFg.r, themeFg.g, themeFg.b, 0.65)
     readonly property color themeTrackBg: Qt.rgba(themeFg.r, themeFg.g, themeFg.b, 0.18)
-    readonly property color themeError: popupWin.tomlError
+
+    focusTarget: keyCatcher
+    contentWidth: panelRoot.fittedContentWidth(Commons.Style.space(390))
+    contentHeight: panelRoot.fittedContentHeight(
+        Math.min(
+            Commons.Style.space(540),
+            Math.max(Commons.Style.space(200), contentCol.implicitHeight)
+        )
+    )
 
     function t(key, vars) {
-        return I18n.tr(popupWin.localeName, key, vars)
+        return I18n.tr(panelRoot.localeName, key, vars)
     }
 
     function sortSinks(list) {
@@ -71,67 +57,9 @@ PanelWindow {
         })
     }
 
-    function updateAlignment() {
-        try {
-            const barObj = popupWin.hostWidget ? popupWin.hostWidget.bar : null
-            if (popupWin.anchorItem && barObj && barObj.width > 0) {
-                const pos = popupWin.anchorItem.mapToItem(null, 0, 0)
-                const iconCenterX = pos.x + (popupWin.anchorItem.width / 2)
-                const desiredRight = Math.round(barObj.width - iconCenterX - (popupWin.implicitWidth / 2))
-                popupWin.rightMargin = Math.max(12, Math.min(barObj.width - popupWin.implicitWidth - 12, desiredRight))
-                return
-            }
-        } catch (e) {
-            // Fallback auf Standard-Abstand rechts
-        }
-        popupWin.rightMargin = 12
-    }
-
-    function open() {
-        if (!popupWin.anchorItem) return
-        popupWin.updateAlignment()
-        popupWin.opened = true
-        popupWin.scrollTopPending = true
-        popupWin.runAction(["status"])
-    }
-
-    function close() {
-        if (!popupWin.opened) return
-        popupWin.lastClosedAt = Date.now()
-        popupWin.opened = false
-    }
-
-    function toggle() {
-        if (popupWin.opened) {
-            popupWin.close()
-        } else if (Date.now() - popupWin.lastClosedAt > 250) {
-            popupWin.open()
-        }
-    }
-
-    anchors {
-        top: true
-        right: true
-    }
-
-    margins {
-        top: 6
-        right: popupWin.rightMargin
-    }
-
-    exclusiveZone: 0
-    aboveWindows: true
-    focusable: popupWin.opened
-    visible: popupWin.opened && popupWin.anchorItem !== null
-    color: "transparent"
-    implicitWidth: 420
-    implicitHeight: Math.min(580, contentCol.implicitHeight + 32)
-
-    HyprlandFocusGrab {
-        id: focusGrab
-        active: popupWin.visible
-        windows: [popupWin]
-        onCleared: popupWin.close()
+    function onPanelOpened() {
+        panelRoot.scrollTopPending = true
+        panelRoot.runAction(["status"])
     }
 
     function runAction(args, forceRestart) {
@@ -142,90 +70,89 @@ PanelWindow {
                 return
             }
         }
-        popupWin.busy = true
-        actionProc.command = ["bash", popupWin.scriptPath].concat(args)
+        panelRoot.busy = true
+        actionProc.command = ["bash", panelRoot.scriptPath].concat(args)
         actionProc.running = true
     }
 
     function refreshSinks() {
         refreshAnim.restart()
-        popupWin.scrollTopPending = true
-        popupWin.runAction(["status"], true)
+        panelRoot.scrollTopPending = true
+        panelRoot.runAction(["status"], true)
     }
 
     function applyState(rawJson) {
         try {
             const data = JSON.parse(rawJson)
             if (data.error) {
-                popupWin.statusMessage = data.error
+                panelRoot.statusMessage = data.error
                 return
             }
-            popupWin.virtualActive = Boolean(data.virtualActive)
-            popupWin.virtualVolume = Number(data.virtualVolume ?? 100)
-            popupWin.virtualMute = Boolean(data.virtualMute)
-            if (data.theme) {
-                if (data.theme.background) popupWin.tomlBg = data.theme.background
-                if (data.theme.foreground) popupWin.tomlFg = data.theme.foreground
-                if (data.theme.accent) popupWin.tomlAccent = data.theme.accent
-                else if (data.theme.color4) popupWin.tomlAccent = data.theme.color4
-                if (data.theme.color1) popupWin.tomlError = data.theme.color1
-            }
+            panelRoot.virtualActive = Boolean(data.virtualActive)
+            panelRoot.virtualVolume = Number(data.virtualVolume ?? 100)
+            panelRoot.virtualMute = Boolean(data.virtualMute)
             const rawSinks = Array.isArray(data.sinks) ? data.sinks : []
-            popupWin.sinks = popupWin.sortSinks(rawSinks)
-            popupWin.statusMessage = ""
-            if (popupWin.scrollTopPending) {
-                popupWin.scrollTopPending = false
+            panelRoot.sinks = panelRoot.sortSinks(rawSinks)
+            panelRoot.statusMessage = ""
+            if (panelRoot.scrollTopPending) {
+                panelRoot.scrollTopPending = false
                 Qt.callLater(() => {
                     if (sinksList) sinksList.positionViewAtBeginning()
                 })
             }
-            if (popupWin.hostWidget && popupWin.hostWidget.refreshStatus) {
-                popupWin.hostWidget.refreshStatus()
+            if (panelRoot.hostWidget) {
+                panelRoot.hostWidget.virtualActive = panelRoot.virtualActive
+                panelRoot.hostWidget.masterVolume = panelRoot.virtualVolume
+                panelRoot.hostWidget.masterMute = panelRoot.virtualMute
+                panelRoot.hostWidget.selectedCount = panelRoot.sinks.filter(s => s.selected).length
+                if (panelRoot.hostWidget.refreshStatus) {
+                    panelRoot.hostWidget.refreshStatus()
+                }
             }
         } catch (e) {
-            popupWin.statusMessage = popupWin.t("statusReadError")
+            panelRoot.statusMessage = panelRoot.t("statusReadError")
         }
     }
 
     function selectedSinkNames() {
-        return popupWin.sinks.filter(s => s.selected).map(s => s.name)
+        return panelRoot.sinks.filter(s => s.selected).map(s => s.name)
     }
 
     function toggleSinkSelection(sinkName) {
-        const updated = popupWin.sortSinks(popupWin.sinks.map(s => {
+        const updated = panelRoot.sortSinks(panelRoot.sinks.map(s => {
             if (s.name === sinkName) {
                 return Object.assign({}, s, { selected: !s.selected })
             }
             return s
         }))
-        popupWin.sinks = updated
+        panelRoot.sinks = updated
         Qt.callLater(() => {
             if (sinksList) sinksList.positionViewAtBeginning()
         })
 
         const chosen = updated.filter(s => s.selected).map(s => s.name)
-        if (popupWin.virtualActive) {
+        if (panelRoot.virtualActive) {
             if (chosen.length >= 2) {
-                popupWin.scrollTopPending = true
-                popupWin.runAction(["enable", chosen.join(",")])
+                panelRoot.scrollTopPending = true
+                panelRoot.runAction(["enable", chosen.join(",")])
             } else {
-                popupWin.scrollTopPending = true
-                popupWin.runAction(["disable"])
+                panelRoot.scrollTopPending = true
+                panelRoot.runAction(["disable"])
             }
         }
     }
 
     function toggleVirtualOutput() {
-        if (popupWin.virtualActive) {
-            popupWin.runAction(["disable"])
+        if (panelRoot.virtualActive) {
+            panelRoot.runAction(["disable"])
             return
         }
-        const chosen = popupWin.selectedSinkNames()
+        const chosen = panelRoot.selectedSinkNames()
         if (chosen.length < 2) {
-            popupWin.statusMessage = popupWin.t("needTwoDevices")
+            panelRoot.statusMessage = panelRoot.t("needTwoDevices")
             return
         }
-        popupWin.runAction(["enable", chosen.join(",")])
+        panelRoot.runAction(["enable", chosen.join(",")])
     }
 
     function iconGlyph(kind) {
@@ -242,15 +169,15 @@ PanelWindow {
         id: actionProc
         stdout: StdioCollector {
             onStreamFinished: {
-                popupWin.busy = false
-                popupWin.applyState(this.text)
+                panelRoot.busy = false
+                panelRoot.applyState(this.text)
             }
         }
         stderr: StdioCollector {
             onStreamFinished: {
-                popupWin.busy = false
+                panelRoot.busy = false
                 if (this.text && this.text.trim().length > 0) {
-                    popupWin.statusMessage = this.text.trim()
+                    panelRoot.statusMessage = this.text.trim()
                 }
             }
         }
@@ -266,35 +193,35 @@ PanelWindow {
         signal valueChangedByUser(int newValue)
         signal valueCommitted(int newValue)
 
-        implicitHeight: 22
+        implicitHeight: Commons.Style.space(22)
 
         Rectangle {
             id: track
             anchors.verticalCenter: parent.verticalCenter
             width: parent.width
-            height: 6
-            radius: 3
-            color: popupWin.themeTrackBg
+            height: Commons.Style.space(6)
+            radius: Commons.Style.space(3)
+            color: panelRoot.themeTrackBg
             opacity: sliderRoot.enabledControl ? 1.0 : 0.4
 
             Rectangle {
                 width: Math.max(0, Math.min(parent.width, parent.width * (sliderRoot.value / sliderRoot.maximum)))
                 height: parent.height
-                radius: 3
-                color: popupWin.themeAccent
+                radius: Commons.Style.space(3)
+                color: panelRoot.themeAccent
             }
         }
 
         Rectangle {
             id: thumb
-            width: 14
-            height: 14
-            radius: 7
+            width: Commons.Style.space(14)
+            height: Commons.Style.space(14)
+            radius: Commons.Style.space(7)
             anchors.verticalCenter: parent.verticalCenter
             x: Math.max(0, Math.min(parent.width - width, (parent.width - width) * (sliderRoot.value / sliderRoot.maximum)))
-            color: popupWin.themeAccent
+            color: panelRoot.themeAccent
             border.width: 2
-            border.color: popupWin.themeBg
+            border.color: panelRoot.themeBg
             opacity: sliderRoot.enabledControl ? 1.0 : 0.45
         }
 
@@ -321,66 +248,63 @@ PanelWindow {
         }
     }
 
-    Rectangle {
-        id: cardRoot
+    Ui.PanelKeyCatcher {
+        id: keyCatcher
         anchors.fill: parent
-        radius: 14
-        color: popupWin.themeBg
-        border.width: 1
-        border.color: popupWin.themeBorder
-        focus: popupWin.opened
-
-        Keys.onEscapePressed: popupWin.close()
+        onCloseRequested: panelRoot.closeRequested()
+        onTextKey: function(text, modifiers) {
+            if (modifiers & (Qt.ShiftModifier | Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier)) return
+            if (text === "q" || text === "Q") panelRoot.closeRequested()
+        }
 
         ColumnLayout {
             id: contentCol
-            anchors.top: parent.top
-            anchors.left: parent.left
-            anchors.right: parent.right
-            anchors.margins: 16
-            spacing: 12
+            width: parent.width
+            spacing: Commons.Style.space(10)
 
             // Kopfzeile: Titel + Aktualisieren + Master-Switch
             RowLayout {
                 Layout.fillWidth: true
-                spacing: 10
+                spacing: Commons.Style.space(10)
 
                 ColumnLayout {
                     Layout.fillWidth: true
-                    spacing: 2
+                    spacing: Commons.Style.space(2)
 
                     Text {
-                        text: popupWin.t("widgetTitle")
-                        font.pixelSize: 16
+                        text: panelRoot.t("widgetTitle")
+                        font.family: Commons.Style.font.family
+                        font.pixelSize: Commons.Style.font.title
                         font.weight: Font.Bold
-                        color: popupWin.themeFg
+                        color: panelRoot.themeFg
                     }
 
                     Text {
-                        text: popupWin.virtualActive
-                            ? popupWin.t("widgetSubtitleActive", { count: popupWin.selectedSinkNames().length })
-                            : popupWin.t("widgetSubtitleIdle")
-                        font.pixelSize: 12
-                        color: popupWin.virtualActive ? popupWin.themeAccent : popupWin.themeMutedFg
+                        text: panelRoot.virtualActive
+                            ? panelRoot.t("widgetSubtitleActive", { count: panelRoot.selectedSinkNames().length })
+                            : panelRoot.t("widgetSubtitleIdle")
+                        font.family: Commons.Style.font.family
+                        font.pixelSize: Commons.Style.font.caption
+                        color: panelRoot.virtualActive ? panelRoot.themeAccent : panelRoot.themeMutedFg
                     }
                 }
 
                 // Aktualisieren-Button
                 Rectangle {
                     id: refreshBtn
-                    width: 28
-                    height: 28
-                    radius: 7
-                    color: refreshMouse.containsMouse ? popupWin.themeCardBg : "transparent"
+                    width: Commons.Style.space(28)
+                    height: Commons.Style.space(28)
+                    radius: Commons.Style.space(7)
+                    color: refreshMouse.containsMouse ? panelRoot.themeCardBg : "transparent"
 
                     Text {
                         id: refreshIcon
                         anchors.centerIn: parent
                         text: "↻"
-                        font.pixelSize: 15
-                        color: (refreshMouse.containsMouse || popupWin.busy)
-                            ? popupWin.themeAccent
-                            : popupWin.themeMutedFg
+                        font.pixelSize: Commons.Style.space(15)
+                        color: (refreshMouse.containsMouse || panelRoot.busy)
+                            ? panelRoot.themeAccent
+                            : panelRoot.themeMutedFg
                     }
 
                     RotationAnimation {
@@ -397,27 +321,27 @@ PanelWindow {
                         anchors.fill: parent
                         hoverEnabled: true
                         cursorShape: Qt.PointingHandCursor
-                        onClicked: popupWin.refreshSinks()
+                        onClicked: panelRoot.refreshSinks()
                     }
                 }
 
                 // Custom Theme Switch
                 Rectangle {
                     id: masterSwitch
-                    property bool canToggle: popupWin.virtualActive || popupWin.selectedSinkNames().length >= 2
-                    width: 44
-                    height: 24
-                    radius: 12
+                    property bool canToggle: panelRoot.virtualActive || panelRoot.selectedSinkNames().length >= 2
+                    width: Commons.Style.space(44)
+                    height: Commons.Style.space(24)
+                    radius: Commons.Style.space(12)
                     opacity: canToggle ? 1.0 : 0.4
-                    color: popupWin.virtualActive ? popupWin.themeAccent : popupWin.themeTrackBg
+                    color: panelRoot.virtualActive ? panelRoot.themeAccent : panelRoot.themeTrackBg
 
                     Rectangle {
-                        width: 18
-                        height: 18
-                        radius: 9
+                        width: Commons.Style.space(18)
+                        height: Commons.Style.space(18)
+                        radius: Commons.Style.space(9)
                         anchors.verticalCenter: parent.verticalCenter
-                        x: popupWin.virtualActive ? parent.width - width - 3 : 3
-                        color: popupWin.virtualActive ? popupWin.themeBg : popupWin.themeFg
+                        x: panelRoot.virtualActive ? parent.width - width - 3 : 3
+                        color: panelRoot.virtualActive ? panelRoot.themeBg : panelRoot.themeFg
 
                         Behavior on x {
                             NumberAnimation { duration: 120; easing.type: Easing.OutCubic }
@@ -428,7 +352,7 @@ PanelWindow {
                         anchors.fill: parent
                         enabled: masterSwitch.canToggle
                         cursorShape: Qt.PointingHandCursor
-                        onClicked: popupWin.toggleVirtualOutput()
+                        onClicked: panelRoot.toggleVirtualOutput()
                     }
                 }
             }
@@ -436,47 +360,48 @@ PanelWindow {
             // Master-Lautstaerke fuer den virtuellen Ausgang
             Rectangle {
                 Layout.fillWidth: true
-                implicitHeight: masterCol.implicitHeight + 20
-                radius: 10
-                color: popupWin.virtualActive ? popupWin.themeCardSelectedBg : popupWin.themeCardBg
+                implicitHeight: masterCol.implicitHeight + Commons.Style.space(18)
+                radius: Commons.Style.cornerRadius
+                color: panelRoot.virtualActive ? panelRoot.themeCardSelectedBg : panelRoot.themeCardBg
                 border.width: 1
-                border.color: popupWin.virtualActive ? popupWin.themeAccent : popupWin.themeBorder
+                border.color: panelRoot.virtualActive ? panelRoot.themeAccent : panelRoot.themeBorder
 
                 ColumnLayout {
                     id: masterCol
                     anchors.fill: parent
-                    anchors.margins: 10
-                    spacing: 6
+                    anchors.margins: Commons.Style.space(10)
+                    spacing: Commons.Style.space(6)
 
                     RowLayout {
                         Layout.fillWidth: true
 
                         Text {
                             Layout.fillWidth: true
-                            text: popupWin.t("masterVolume")
-                            font.pixelSize: 13
+                            text: panelRoot.t("masterVolume")
+                            font.family: Commons.Style.font.family
+                            font.pixelSize: Commons.Style.font.body
                             font.weight: Font.DemiBold
-                            color: popupWin.themeFg
+                            color: panelRoot.themeFg
                         }
 
                         Text {
-                            text: popupWin.virtualMute ? popupWin.t("mute") : (popupWin.virtualVolume + " %")
-                            font.pixelSize: 12
-                            font.family: "JetBrains Mono"
-                            color: popupWin.themeMutedFg
+                            text: panelRoot.virtualMute ? panelRoot.t("mute") : (panelRoot.virtualVolume + " %")
+                            font.family: Commons.Style.font.family
+                            font.pixelSize: Commons.Style.font.caption
+                            color: panelRoot.themeMutedFg
                         }
 
                         Rectangle {
-                            width: 28
-                            height: 26
-                            radius: 6
-                            color: masterMuteMouse.containsMouse ? popupWin.themeTrackBg : "transparent"
+                            width: Commons.Style.space(28)
+                            height: Commons.Style.space(26)
+                            radius: Commons.Style.space(6)
+                            color: masterMuteMouse.containsMouse ? panelRoot.themeTrackBg : "transparent"
 
                             Text {
                                 anchors.centerIn: parent
-                                text: popupWin.virtualMute ? "󰖁" : "󰕾"
-                                font.pixelSize: 14
-                                color: popupWin.virtualMute ? popupWin.themeError : popupWin.themeFg
+                                text: panelRoot.virtualMute ? "󰖁" : "󰕾"
+                                font.pixelSize: Commons.Style.space(14)
+                                color: panelRoot.virtualMute ? panelRoot.themeError : panelRoot.themeFg
                             }
 
                             MouseArea {
@@ -484,30 +409,31 @@ PanelWindow {
                                 anchors.fill: parent
                                 hoverEnabled: true
                                 cursorShape: Qt.PointingHandCursor
-                                onClicked: popupWin.runAction(["toggle-master-mute"])
+                                onClicked: panelRoot.runAction(["toggle-master-mute"])
                             }
                         }
                     }
 
                     ThemeSlider {
                         Layout.fillWidth: true
-                        value: popupWin.virtualVolume
-                        enabledControl: !popupWin.virtualMute
+                        value: panelRoot.virtualVolume
+                        enabledControl: !panelRoot.virtualMute
                         onValueChangedByUser: (val) => {
-                            popupWin.virtualVolume = val
+                            panelRoot.virtualVolume = val
                         }
                         onValueCommitted: (val) => {
-                            popupWin.runAction(["set-master-volume", String(val)])
+                            panelRoot.runAction(["set-master-volume", String(val)])
                         }
                     }
                 }
             }
 
             Text {
-                text: popupWin.t("outputsHeading")
-                font.pixelSize: 12
+                text: panelRoot.t("outputsHeading")
+                font.family: Commons.Style.font.family
+                font.pixelSize: Commons.Style.font.caption
                 font.weight: Font.DemiBold
-                color: popupWin.themeMutedFg
+                color: panelRoot.themeMutedFg
             }
 
             // Liste aller Ausgabegeraete mit Auswahl + eigenem Lautstaerke-Slider
@@ -515,12 +441,12 @@ PanelWindow {
                 id: sinksList
                 Layout.fillWidth: true
                 Layout.preferredHeight: sinksList.contentHeight > 0
-                    ? Math.min(300, sinksList.contentHeight)
-                    : Math.min(300, Math.max(84, popupWin.sinks.length * 84))
+                    ? Math.min(Commons.Style.space(290), sinksList.contentHeight)
+                    : Math.min(Commons.Style.space(290), Math.max(Commons.Style.space(84), panelRoot.sinks.length * Commons.Style.space(84)))
                 clip: true
                 boundsBehavior: Flickable.StopAtBounds
-                model: popupWin.sinks
-                spacing: 8
+                model: panelRoot.sinks
+                spacing: Commons.Style.space(8)
 
                 delegate: Rectangle {
                     id: deviceCard
@@ -534,86 +460,87 @@ PanelWindow {
                     }
 
                     width: ListView.view.width
-                    implicitHeight: deviceCol.implicitHeight + 18
-                    radius: 10
-                    color: modelData.selected ? popupWin.themeCardSelectedBg : popupWin.themeCardBg
+                    implicitHeight: deviceCol.implicitHeight + Commons.Style.space(18)
+                    radius: Commons.Style.cornerRadius
+                    color: modelData.selected ? panelRoot.themeCardSelectedBg : panelRoot.themeCardBg
                     border.width: 1
-                    border.color: modelData.selected ? popupWin.themeAccent : popupWin.themeBorder
+                    border.color: modelData.selected ? panelRoot.themeAccent : panelRoot.themeBorder
 
                     ColumnLayout {
                         id: deviceCol
                         anchors.fill: parent
-                        anchors.margins: 10
-                        spacing: 6
+                        anchors.margins: Commons.Style.space(10)
+                        spacing: Commons.Style.space(6)
 
                         RowLayout {
                             Layout.fillWidth: true
-                            spacing: 8
+                            spacing: Commons.Style.space(8)
 
                             // Custom Theme CheckBox
                             Item {
-                                width: 22
-                                height: 22
+                                width: Commons.Style.space(22)
+                                height: Commons.Style.space(22)
 
                                 Rectangle {
-                                    width: 18
-                                    height: 18
+                                    width: Commons.Style.space(18)
+                                    height: Commons.Style.space(18)
                                     anchors.centerIn: parent
-                                    radius: 5
-                                    color: modelData.selected ? popupWin.themeAccent : "transparent"
+                                    radius: Commons.Style.space(5)
+                                    color: modelData.selected ? panelRoot.themeAccent : "transparent"
                                     border.width: 1.5
-                                    border.color: modelData.selected ? popupWin.themeAccent : popupWin.themeMutedFg
+                                    border.color: modelData.selected ? panelRoot.themeAccent : panelRoot.themeMutedFg
 
                                     Text {
                                         visible: Boolean(modelData.selected)
                                         anchors.centerIn: parent
                                         text: "✓"
-                                        font.pixelSize: 11
+                                        font.pixelSize: Commons.Style.space(11)
                                         font.bold: true
-                                        color: popupWin.themeBg
+                                        color: panelRoot.themeBg
                                     }
                                 }
 
                                 MouseArea {
                                     anchors.fill: parent
                                     cursorShape: Qt.PointingHandCursor
-                                    onClicked: popupWin.toggleSinkSelection(modelData.name)
+                                    onClicked: panelRoot.toggleSinkSelection(modelData.name)
                                 }
                             }
 
                             Text {
-                                text: popupWin.iconGlyph(modelData.icon)
-                                font.pixelSize: 15
-                                color: modelData.selected ? popupWin.themeAccent : popupWin.themeMutedFg
+                                text: panelRoot.iconGlyph(modelData.icon)
+                                font.pixelSize: Commons.Style.space(15)
+                                color: modelData.selected ? panelRoot.themeAccent : panelRoot.themeMutedFg
                             }
 
                             Text {
                                 Layout.fillWidth: true
                                 text: modelData.description
                                 elide: Text.ElideRight
-                                font.pixelSize: 13
+                                font.family: Commons.Style.font.family
+                                font.pixelSize: Commons.Style.font.body
                                 font.weight: modelData.selected ? Font.DemiBold : Font.Normal
-                                color: popupWin.themeFg
+                                color: panelRoot.themeFg
                             }
 
                             Text {
-                                text: modelData.mute ? popupWin.t("mute") : (deviceCard.liveVolume + " %")
-                                font.pixelSize: 12
-                                font.family: "JetBrains Mono"
-                                color: popupWin.themeMutedFg
+                                text: modelData.mute ? panelRoot.t("mute") : (deviceCard.liveVolume + " %")
+                                font.family: Commons.Style.font.family
+                                font.pixelSize: Commons.Style.font.caption
+                                color: panelRoot.themeMutedFg
                             }
 
                             Rectangle {
-                                width: 28
-                                height: 26
-                                radius: 6
-                                color: devMuteMouse.containsMouse ? popupWin.themeTrackBg : "transparent"
+                                width: Commons.Style.space(28)
+                                height: Commons.Style.space(26)
+                                radius: Commons.Style.space(6)
+                                color: devMuteMouse.containsMouse ? panelRoot.themeTrackBg : "transparent"
 
                                 Text {
                                     anchors.centerIn: parent
                                     text: modelData.mute ? "󰖁" : "󰕾"
-                                    font.pixelSize: 14
-                                    color: modelData.mute ? popupWin.themeError : popupWin.themeFg
+                                    font.pixelSize: Commons.Style.space(14)
+                                    color: modelData.mute ? panelRoot.themeError : panelRoot.themeFg
                                 }
 
                                 MouseArea {
@@ -621,7 +548,7 @@ PanelWindow {
                                     anchors.fill: parent
                                     hoverEnabled: true
                                     cursorShape: Qt.PointingHandCursor
-                                    onClicked: popupWin.runAction(["toggle-mute", modelData.name])
+                                    onClicked: panelRoot.runAction(["toggle-mute", modelData.name])
                                 }
                             }
                         }
@@ -635,7 +562,7 @@ PanelWindow {
                                 deviceCard.liveVolume = val
                             }
                             onValueCommitted: (val) => {
-                                popupWin.runAction(["set-volume", modelData.name, String(val)])
+                                panelRoot.runAction(["set-volume", modelData.name, String(val)])
                             }
                         }
                     }
@@ -644,14 +571,15 @@ PanelWindow {
 
             // Status / Hinweiszeile
             Text {
-                visible: popupWin.statusMessage.length > 0 || popupWin.selectedSinkNames().length < 2
+                visible: panelRoot.statusMessage.length > 0 || panelRoot.selectedSinkNames().length < 2
                 Layout.fillWidth: true
                 wrapMode: Text.WordWrap
-                font.pixelSize: 11
-                color: popupWin.statusMessage.length > 0 ? popupWin.themeError : popupWin.themeMutedFg
-                text: popupWin.statusMessage.length > 0
-                    ? popupWin.statusMessage
-                    : popupWin.t("hintMinTwo")
+                font.family: Commons.Style.font.family
+                font.pixelSize: Commons.Style.font.caption
+                color: panelRoot.statusMessage.length > 0 ? panelRoot.themeError : panelRoot.themeMutedFg
+                text: panelRoot.statusMessage.length > 0
+                    ? panelRoot.statusMessage
+                    : panelRoot.t("hintMinTwo")
             }
         }
 
@@ -660,25 +588,26 @@ PanelWindow {
             id: refreshTooltipBox
             visible: refreshMouse.containsMouse
             z: 100
-            width: 260
-            height: refreshTipLabel.implicitHeight + 14
+            width: Commons.Style.space(250)
+            height: refreshTipLabel.implicitHeight + Commons.Style.space(14)
             anchors.top: contentCol.top
-            anchors.topMargin: 34
+            anchors.topMargin: Commons.Style.space(34)
             anchors.right: contentCol.right
-            anchors.rightMargin: 44
-            radius: 8
-            color: popupWin.themeBg
+            anchors.rightMargin: Commons.Style.space(44)
+            radius: Commons.Style.space(8)
+            color: panelRoot.themeBg
             border.width: 1
-            border.color: popupWin.themeBorder
+            border.color: panelRoot.themeBorder
 
             Text {
                 id: refreshTipLabel
-                x: 9
-                y: 7
-                width: parent.width - 18
-                text: popupWin.t("refreshTooltip")
-                font.pixelSize: 11
-                color: popupWin.themeFg
+                x: Commons.Style.space(9)
+                y: Commons.Style.space(7)
+                width: parent.width - Commons.Style.space(18)
+                text: panelRoot.t("refreshTooltip")
+                font.family: Commons.Style.font.family
+                font.pixelSize: Commons.Style.font.caption
+                color: panelRoot.themeFg
                 wrapMode: Text.WordWrap
             }
         }

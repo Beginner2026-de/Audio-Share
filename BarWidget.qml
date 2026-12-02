@@ -1,55 +1,33 @@
 import QtQuick
-import QtQuick.Controls
 import Quickshell
 import Quickshell.Io
+import qs.Ui as Ui
 import qs.Commons as Commons
 import "i18n.js" as I18n
 
-Item {
+Ui.Panel {
     id: root
 
-    property var bar: null
+    moduleName: "io.github.beginner2026-de.audio-share"
+    manageIpc: false
+
     property string localeName: Qt.locale().name
     property bool virtualActive: false
     property int selectedCount: 0
     property int masterVolume: 100
     property bool masterMute: false
-    property string themeForeground: "#c0caf5"
-    property string themeAccent: "#7aa2f7"
     property string scriptPath: Qt.resolvedUrl("scripts/audio-share.sh").toString().replace("file://", "")
 
-    readonly property bool opened: panelLoader.item ? panelLoader.item.visible === true : false
-    readonly property color iconBaseColor: (Commons.Color && Commons.Color.foreground)
-        ? Commons.Color.foreground
-        : root.themeForeground
-    readonly property color iconAccentColor: (Commons.Color && Commons.Color.accent)
-        ? Commons.Color.accent
-        : root.themeAccent
+    readonly property bool vertical: bar ? bar.vertical : false
+    readonly property real barSize: bar ? bar.barSize : Commons.Style.bar.sizeHorizontal
+    readonly property real slotSize: Commons.Style.bar.iconSlot
+
+    implicitWidth: vertical ? barSize : slotSize
+    implicitHeight: vertical ? slotSize : barSize
 
     function t(key, vars) {
         return I18n.tr(root.localeName, key, vars)
     }
-
-    function open() {
-        if (panelLoader.item) panelLoader.item.open()
-    }
-
-    function close() {
-        if (panelLoader.item) panelLoader.item.close()
-    }
-
-    function toggle() {
-        if (panelLoader.item) panelLoader.item.toggle()
-    }
-
-    function injectPanel() {
-        if (!panelLoader.item) return
-        panelLoader.item.anchorItem = buttonHitbox
-        panelLoader.item.hostWidget = root
-    }
-
-    implicitWidth: 26
-    implicitHeight: 24
 
     function refreshStatus() {
         if (!statusProc.running) {
@@ -58,10 +36,13 @@ Item {
         }
     }
 
-    Component.onCompleted: {
-        refreshStatus()
-        injectPanel()
+    onOpenedChanged: {
+        if (opened) {
+            panel.onPanelOpened()
+        }
     }
+
+    Component.onCompleted: refreshStatus()
 
     Timer {
         interval: 3000
@@ -79,11 +60,6 @@ Item {
                     root.virtualActive = Boolean(data.virtualActive)
                     root.masterVolume = Number(data.virtualVolume ?? 100)
                     root.masterMute = Boolean(data.virtualMute)
-                    if (data.theme) {
-                        if (data.theme.foreground) root.themeForeground = data.theme.foreground
-                        if (data.theme.accent) root.themeAccent = data.theme.accent
-                        else if (data.theme.color4) root.themeAccent = data.theme.color4
-                    }
                     const sinks = Array.isArray(data.sinks) ? data.sinks : []
                     root.selectedCount = sinks.filter(s => s.selected).length
                 } catch (e) {
@@ -93,19 +69,19 @@ Item {
         }
     }
 
-    Loader {
-        id: panelLoader
-        active: true
-        source: Qt.resolvedUrl("Panel.qml")
-        onLoaded: {
-            root.injectPanel()
-            Qt.callLater(root.injectPanel)
-        }
-    }
-
-    Item {
-        id: buttonHitbox
+    Ui.WidgetButton {
+        id: barButton
         anchors.fill: parent
+        bar: root.bar
+        text: root.t("widgetTitle")
+        tooltipText: root.virtualActive
+            ? root.t("widgetSubtitleActive", { count: root.selectedCount })
+            : root.t("widgetSubtitleIdle")
+        labelVisible: false
+        hasVisualContent: true
+        fixedWidth: root.vertical ? root.barSize : root.slotSize
+        fixedHeight: root.vertical ? root.slotSize : root.barSize
+        onPressed: root.toggle()
 
         Canvas {
             id: dualHeadphonesIcon
@@ -114,8 +90,8 @@ Item {
             anchors.centerIn: parent
 
             property color iconColor: root.virtualActive
-                ? root.iconAccentColor
-                : root.iconBaseColor
+                ? Commons.Color.accent
+                : barButton.foreground
 
             onIconColorChanged: requestPaint()
             Component.onCompleted: requestPaint()
@@ -151,24 +127,15 @@ Item {
                 drawHeadphone(ctx, 1.0, 4.2, 1.0)
             }
         }
+    }
 
-        ToolTip.visible: mouseArea.containsMouse && !root.opened
-        ToolTip.delay: 450
-        ToolTip.text: root.virtualActive
-            ? root.t("widgetSubtitleActive", { count: root.selectedCount })
-            : root.t("widgetSubtitleIdle")
-
-        MouseArea {
-            id: mouseArea
-            anchors.fill: parent
-            hoverEnabled: true
-            cursorShape: Qt.PointingHandCursor
-            onClicked: {
-                if (!root.opened) {
-                    root.refreshStatus()
-                }
-                root.toggle()
-            }
-        }
+    Panel {
+        id: panel
+        anchorItem: barButton
+        owner: root
+        bar: root.bar
+        open: root.opened
+        hostWidget: root
+        onCloseRequested: root.close()
     }
 }

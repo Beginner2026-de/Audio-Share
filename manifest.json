@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "id": "io.github.beginner2026-de.audio-share",
   "name": "Audio Share",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "author": "Beginner2026-de",
   "license": "MIT",
   "description": "Kombiniert zwei oder mehr Audio-Ausgänge über PipeWire zu einem virtuellen Ausgang mit separater Lautstärkeregelung pro Kopfhörer.",
