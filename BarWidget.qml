@@ -1,5 +1,4 @@
 import QtQuick
-import Quickshell
 import Quickshell.Io
 import qs.Ui as Ui
 import qs.Commons as Commons
@@ -20,7 +19,9 @@ Ui.Panel {
 
     readonly property bool vertical: bar ? bar.vertical : false
     readonly property real barSize: bar ? bar.barSize : Commons.Style.bar.sizeHorizontal
-    readonly property real slotSize: Commons.Style.bar.iconSlot
+    readonly property real slotSize: Commons.Style.bar && Commons.Style.bar.iconSlot
+        ? Commons.Style.bar.iconSlot
+        : barSize
 
     implicitWidth: vertical ? barSize : slotSize
     implicitHeight: vertical ? slotSize : barSize
@@ -91,7 +92,7 @@ Ui.Panel {
 
             property color iconColor: root.virtualActive
                 ? Commons.Color.accent
-                : barButton.foreground
+                : (barButton.foreground ?? Commons.Color.bar.text)
 
             onIconColorChanged: requestPaint()
             Component.onCompleted: requestPaint()
@@ -120,6 +121,7 @@ Ui.Panel {
 
             onPaint: {
                 var ctx = getContext("2d")
+                if (!ctx) return
                 ctx.clearRect(0, 0, width, height)
                 // Hinterer Kopfhoerer (leicht nach rechts oben versetzt)
                 drawHeadphone(ctx, 4.0, 1.0, 0.58)
@@ -136,6 +138,6 @@ Ui.Panel {
         bar: root.bar
         open: root.opened
         hostWidget: root
-        onCloseRequested: root.close()
+        onDismissRequested: root.close()
     }
 }

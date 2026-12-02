@@ -1,6 +1,5 @@
 import QtQuick
 import QtQuick.Layouts
-import Quickshell
 import Quickshell.Io
 import qs.Ui as Ui
 import qs.Commons as Commons
@@ -9,7 +8,7 @@ import "i18n.js" as I18n
 Ui.KeyboardPanel {
     id: panelRoot
 
-    signal closeRequested()
+    signal dismissRequested()
 
     property var hostWidget: null
     property bool scrollTopPending: false
@@ -251,10 +250,10 @@ Ui.KeyboardPanel {
     Ui.PanelKeyCatcher {
         id: keyCatcher
         anchors.fill: parent
-        onCloseRequested: panelRoot.closeRequested()
+        onCloseRequested: panelRoot.dismissRequested()
         onTextKey: function(text, modifiers) {
             if (modifiers & (Qt.ShiftModifier | Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier)) return
-            if (text === "q" || text === "Q") panelRoot.closeRequested()
+            if (text === "q" || text === "Q") panelRoot.dismissRequested()
         }
 
         ColumnLayout {
@@ -459,7 +458,7 @@ Ui.KeyboardPanel {
                         }
                     }
 
-                    width: ListView.view.width
+                    width: ListView.view ? ListView.view.width : sinksList.width
                     implicitHeight: deviceCol.implicitHeight + Commons.Style.space(18)
                     radius: Commons.Style.cornerRadius
                     color: modelData.selected ? panelRoot.themeCardSelectedBg : panelRoot.themeCardBg
