@@ -164,24 +164,6 @@ Ui.KeyboardPanel {
         }
     }
 
-    Process {
-        id: actionProc
-        stdout: StdioCollector {
-            onStreamFinished: {
-                panelRoot.busy = false
-                panelRoot.applyState(this.text)
-            }
-        }
-        stderr: StdioCollector {
-            onStreamFinished: {
-                panelRoot.busy = false
-                if (this.text && this.text.trim().length > 0) {
-                    panelRoot.statusMessage = this.text.trim()
-                }
-            }
-        }
-    }
-
     // Wiederverwendbarer Slider im System-Theme
     component ThemeSlider: Item {
         id: sliderRoot
@@ -254,6 +236,24 @@ Ui.KeyboardPanel {
         onTextKey: function(text, modifiers) {
             if (modifiers & (Qt.ShiftModifier | Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier)) return
             if (text === "q" || text === "Q") panelRoot.dismissRequested()
+        }
+
+        Process {
+            id: actionProc
+            stdout: StdioCollector {
+                onStreamFinished: {
+                    panelRoot.busy = false
+                    panelRoot.applyState(this.text)
+                }
+            }
+            stderr: StdioCollector {
+                onStreamFinished: {
+                    panelRoot.busy = false
+                    if (this.text && this.text.trim().length > 0) {
+                        panelRoot.statusMessage = this.text.trim()
+                    }
+                }
+            }
         }
 
         ColumnLayout {
